@@ -80,7 +80,11 @@ jobs:
   # that breaks a lower bound (an old numpy, #107) used to show up only in the weekly
   # dependency-drift run, after the merge. Transitive dependencies still resolve to their
   # newest releases, so an upstream release can occasionally fail this job on its own.
+  # Because those releases are not pinned, the job runs on pull requests only and without
+  # the uv cache: a run on master could write master's Actions cache, which other
+  # workflows restore. Every push to master comes from a pull request that ran it.
   lowest-dependencies:
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -99,9 +103,7 @@ jobs:
         with:
           version: "0.12.24"
           python-version: "3.11"
-          enable-cache: true
-          # Keep these wheels apart from the cache of the locked `test (3.11)` job.
-          cache-suffix: lowest-direct
+          enable-cache: false
 
       - name: Install the lowest direct dependencies
         # --upgrade ignores the versions pinned in uv.lock. The rewritten lock file stays
