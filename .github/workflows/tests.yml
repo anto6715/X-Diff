@@ -75,6 +75,49 @@ jobs:
         # --no-sync: a plain `uv run` would re-sync the dev group and install the extras.
         run: uv run --no-sync python tests/smoke_base_install.py
 
+  # The lowest version of each direct dependency that pyproject.toml allows, on the oldest
+  # supported Python. The `test` job only sees the versions pinned in uv.lock, so a change
+  # that breaks a lower bound (an old numpy, #107) would pass it. Transitive dependencies
+  # resolve to their newest releases, so an upstream release can occasionally fail this
+  # job on its own.
+  # Because those releases are not pinned, the job runs on pull requests only and without
+  # the uv cache: a run on master could write master's Actions cache, which other
+  # workflows restore. Every push to master comes from a pull request that ran it.
+  lowest-dependencies:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          # Transitive dependencies are not pinned here; do not leave the token in
+          # .git/config for them.
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.2.0
+        with:
+          version: "0.12.24"
+          python-version: "3.11"
+          enable-cache: false
+
+      - name: Install the lowest direct dependencies
+        # --upgrade ignores the versions pinned in uv.lock. The rewritten lock file stays
+        # on the runner and is never committed.
+        run: uv sync --group dev --upgrade --resolution lowest-direct
+
+      - name: Show resolved versions
+        run: uv pip list
+
+      - name: Run tests
+        # --no-sync: a plain `uv run` would re-resolve with the default strategy and undo
+        # the lowest-direct install. timeout: turn a hang into a failure (exit 124).
+        run: timeout 10m uv run --no-sync pytest
+
   # Full matrix at release time (release/X.Y.Z PRs and pushes to master); the
   # endpoints (oldest + newest) on every other PR, where version breaks surface.
   setup-matrix:
