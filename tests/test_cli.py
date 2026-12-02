@@ -522,11 +522,11 @@ def test_files_report_shows_bracketed_paths_names_and_reasons(tmp_path):
 
     run = tmp_path / "run[" / "b]"  # the path contains "[/b]"
     run.mkdir(parents=True)
-    lead = np.array([0, 3600], dtype="timedelta64[s]")
-    xr.Dataset({"lead": ("n", lead), "temp[degC]": ("n", [1.0, 2.0])}).to_netcdf(run / "ref.nc")
-    xr.Dataset({"lead": ("n", lead.astype("timedelta64[ns]")), "temp[degC]": ("n", [1.0, 3.0])}).to_netcdf(
-        tmp_path / "cmp.nc"
-    )
+    # Dates, not durations: every supported xarray reads dates back as datetime64[ns], while
+    # older ones also turn durations into nanoseconds whatever unit was written.
+    when = np.array(["2026-01-01", "2026-01-02"], dtype="datetime64[ns]")
+    xr.Dataset({"when": ("n", when), "temp[degC]": ("n", [1.0, 2.0])}).to_netcdf(run / "ref.nc")
+    xr.Dataset({"when": ("n", [0.0, 1.0]), "temp[degC]": ("n", [1.0, 3.0])}).to_netcdf(tmp_path / "cmp.nc")
 
     result = CliRunner().invoke(
         cli,
@@ -534,9 +534,9 @@ def test_files_report_shows_bracketed_paths_names_and_reasons(tmp_path):
         env={"COLUMNS": "400"},  # keep the table cells on one line
     )
 
-    # The report used to abort with a MarkupError traceback on "[/b]", and drop "[s]",
-    # "[ns]" and "[degC]", so the two data types printed identically (#100).
+    # The report used to abort with a MarkupError traceback on "[/b]", and drop "[ns]" and
+    # "[degC]" (#100).
     assert isinstance(result.exception, SystemExit), result.exception  # exit 1, not a traceback
     assert result.exit_code == 1
     assert str(run / "ref.nc") in result.output
-    assert "lead (Data type mismatch: 'timedelta64[s]' - 'timedelta64[ns]'), temp[degC]" in result.output
+    assert "when (Data type mismatch: 'datetime64[ns]' - 'float64'), temp[degC]" in result.output

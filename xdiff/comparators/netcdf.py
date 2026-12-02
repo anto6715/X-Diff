@@ -649,7 +649,9 @@ def compute_relative_error(diff: np.ndarray, field2: np.ndarray) -> float:
 
 def _differs(diff: np.ndarray) -> np.ndarray:
     """True where the difference is neither 0 nor NaN (a value missing on either side)."""
-    differs = diff != 0
+    # A zero of the difference's own dtype, not a bare 0: numpy 1.x cannot compare a
+    # duration with 0 (it raises, or returns a single True), and numpy 2.5 deprecates it.
+    differs = diff != np.zeros((), dtype=diff.dtype)
     differs &= ~np.isnan(diff)
     return differs
 
