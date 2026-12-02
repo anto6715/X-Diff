@@ -97,7 +97,7 @@ CI mirrors the same commands (see `.github/workflows/tests.yml`):
 - `uv sync --group dev`: install runtime + dev dependencies.
 - `uv run ruff check xdiff tests` and `uv run ruff format --check xdiff tests`: lint and format checks (a dedicated `lint` job).
 - `uv run pytest --cov --cov-report=term-missing`: run tests with coverage. Everyday PRs use Python 3.11 and 3.14; `release/X.Y.Z` PRs and pushes to `master` use the full 3.11–3.14 matrix.
-- `uv sync --python 3.11 --group dev --upgrade --resolution lowest-direct` then `uv run --no-sync pytest`: the tests again on Python 3.11 with the lowest allowed versions of the direct dependencies (a `lowest-dependencies` job, on PRs only). Run it on a copy of the repository, not in your checkout: `--upgrade` rewrites `uv.lock`. Without `--python 3.11`, uv uses `.python-version` (3.14) and resolves other versions than CI.
+- `uv sync --python 3.11 --group dev --upgrade --resolution lowest-direct` then `uv run --no-sync pytest`: the tests again on Python 3.11 with the lowest allowed versions of the direct dependencies (a `lowest-dependencies` job, on PRs only). Run it on a copy of the repository, not in your checkout: `--upgrade` rewrites `uv.lock`. Without `--python 3.11`, uv uses `.python-version` (3.14) and installs other versions than CI.
 - `uv run towncrier check --compare-with origin/<base>`: validate changelog entries on non-release PRs.
 
 ## Coding Style & Naming Conventions
