@@ -77,9 +77,9 @@ jobs:
 
   # The lowest version of each direct dependency that pyproject.toml allows, on the oldest
   # supported Python. The `test` job only sees the versions pinned in uv.lock, so a change
-  # that breaks a lower bound (an old numpy, #107) used to show up only in the weekly
-  # dependency-drift run, after the merge. Transitive dependencies still resolve to their
-  # newest releases, so an upstream release can occasionally fail this job on its own.
+  # that breaks a lower bound (an old numpy, #107) would pass it. Transitive dependencies
+  # resolve to their newest releases, so an upstream release can occasionally fail this
+  # job on its own.
   # Because those releases are not pinned, the job runs on pull requests only and without
   # the uv cache: a run on master could write master's Actions cache, which other
   # workflows restore. Every push to master comes from a pull request that ran it.
