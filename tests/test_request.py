@@ -55,3 +55,13 @@ def test_rejects_mixed_scheduler_and_local_workers():
 def test_rejects_non_positive_workers():
     with pytest.raises(ValueError, match="greater than zero"):
         _request(dask_workers=0)
+
+
+def test_an_invalid_common_pattern_is_rejected():
+    with pytest.raises(ValueError, match="invalid regular expression '\\('"):
+        _request(common_pattern="(")
+
+
+def test_a_common_pattern_matching_an_empty_string_is_rejected():
+    with pytest.raises(ValueError, match="can match an empty string"):
+        _request(common_pattern=r"\d*")
