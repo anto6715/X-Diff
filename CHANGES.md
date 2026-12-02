@@ -6,6 +6,84 @@ This repository uses `towncrier` to collect unreleased changes under `changes.d/
 
 <!-- towncrier release notes start -->
 
+## __[xdiff-0.5.0](https://github.com/anto6715/X-Diff/tree/0.5.0) - 2026-12-02__
+
+### 🚀 Features
+
+[#81](https://github.com/anto6715/X-Diff/pull/81) - `xdiff plot` recognises a regular lon/lat grid stored as 2-D coordinates (as NEMO/XIOS write them, including fill values over land-only processor blocks) and draws it from 1-D axes. On the MedFS 1/24° grid the live map renders about 12 times faster, and 13 times faster with a basemap.
+
+[#82](https://github.com/anto6715/X-Diff/pull/82) - The live `xdiff plot` server redraws much faster. On MedFS files a depth change drops from about 2.7 s to under 0.1 s: a variable stored as one compressed block is decompressed once instead of on every change, the reference/comparison maps are built only when their card is opened, images are sent as 32-bit floats, and datashader is warmed up in the background when the server starts.
+
+[#83](https://github.com/anto6715/X-Diff/pull/83) - `xdiff plot -o` draws a new difference map: land in grey with a coastline traced from the data's sea mask (land was white before), degree axes, a horizontal colour bar, the variable's long name with the real date and depth, and a footer with min, max, RMS and the share of points that differ. The colour scale is linear, or a signed log scale when the differences span many orders of magnitude; `--scale auto|linear|log` overrides the automatic choice.
+
+[#84](https://github.com/anto6715/X-Diff/pull/84) - Static `xdiff plot -o` images are saved at 300 dpi (was 150 for maps and 100 for line plots), so a zoomed-in image still shows each model grid cell sharply.
+
+[#85](https://github.com/anto6715/X-Diff/pull/85) - The live `xdiff plot` server keeps the map's zoom and pan when you change time or depth, toggle smooth/blocks, turn a basemap on or off, or switch to another variable on the same grid; Reset returns to the area that holds data at the current level. Switching variable also keeps the time/depth level you were looking at (same dimension and coordinate value) instead of going back to the surface, even after passing through a 2-D variable, and sets the colour limit from that level. Once the first page has loaded, datashader is also warmed up for zoomed views and basemaps, so the first zoom and the first basemap after the server starts no longer wait about half a second.
+
+### 🔧 Bugfixes
+
+[#87](https://github.com/anto6715/X-Diff/pull/87) - `xdiff plot` can be started again on the same port right after Ctrl-C. Until now it was refused as "already in use" for about a minute, while the browser connections the stopped server had closed were still in TCP `TIME-WAIT`. A port another server is listening on is still refused, with the same message; on macOS, a server listening on all addresses (`0.0.0.0`) no longer blocks it, since the live server can bind `localhost` beside it. When `localhost` also resolves to IPv6 (`::1`), a server on that address is now reported at once, instead of the live server failing after the files are opened.
+
+[#90](https://github.com/anto6715/X-Diff/pull/90) - `xdiffly[plot]` now requires holoviews 1.19.1 and datashader 0.17.0 or newer. holoviews 1.19.0 and datashader releases before 0.17 import `dask.dataframe` when they load, which needs pyarrow from dask 2025.1 on. With them and a newer dask without pyarrow, `xdiff plot` served an error page instead of the dashboard. A fresh install normally picks newer releases. The problem showed up when xdiffly was installed into an environment that already had the old ones.
+
+[#94](https://github.com/anto6715/X-Diff/pull/94) - `xdiff files` and `xdiff dirs` now check both files in full when no `-v` is given, and compare text and non-standard calendar dates, so more file pairs fail than before. Until now only the reference file's data variables and dimension coordinates were compared, and text was skipped. These are new:
+  - A variable found in only one of the two files fails as `Only in the reference file` or `Only in the comparison file`, and a dimension as `Dimension only in the reference file` or `Dimension only in the comparison file`. A variable that exists only in the comparison file used to pass unnoticed.
+  - Auxiliary coordinates, such as NEMO's 2-D `nav_lon`/`nav_lat`, are compared like data variables. Two files that differed only in them used to pass.
+  - A dimension without a coordinate variable gets its own row, which compares its size (`size only`).
+  - Text variables, and dates in a non-standard calendar such as `noleap` or `360_day`, are compared for equality, also when named with `-v`; a failing row says how many values differ. They used to be skipped, so two files whose `noleap` time axis differed still passed.
+  - A variable that holds text in one file and numbers in the other fails as a data type mismatch. It used to pass when the text was in the reference file.
+
+  Attributes are still not compared. `xdiff plot` is unchanged.
+
+[#96](https://github.com/anto6715/X-Diff/pull/96) - A variable named with `-v` that a file does not have now fails instead of being dropped, so more runs fail than before. Until now `-v sst -v typo` passed on `sst` alone, and so did a name found only in the comparison file. These are new:
+  - A `-v` name missing from a file fails as `Not in the reference file`, `Not in the comparison file` or `Not in either file`. A name missing from the comparison file already failed, but with xarray's error text.
+  - A `-v` name that is a dimension without a coordinate variable is compared by size, as without `-v`. It used to be dropped. With `--last-time-step`, a time dimension named this way fails, as a time coordinate does.
+  - In `xdiff dirs`, `-v` applies to every file pair, so a variable missing from a pair fails that pair. To check variables kept in different files (`grid_T`, `grid_U`), run once per `--filter`.
+  - `xdiff plot -o` lists each `-v` name it cannot plot as `skipped`: one missing from a file, a dimension without values, or a text or non-standard calendar variable. A name missing from the reference file, and text, used to be left out without a word.
+
+[#97](https://github.com/anto6715/X-Diff/pull/97) - Boolean variables are compared again. Two identical ones used to fail with numpy's "boolean subtract is not supported", so the run exited 1. They are now compared for equality, like text: a row says `equality only` or how many values differ. `xdiff plot` draws them as a -1/0/1 map of the flags that differ.
+
+  A `--bbox` crop on a curvilinear grid (for example NEMO `nav_lon`/`nav_lat`) now keeps every variable's data type, so some file pairs fail that used to pass:
+  - Integers, booleans and text are no longer turned into floats or object arrays. They are compared over the smallest index rectangle that holds the box; only floating-point fields are masked outside the box.
+  - An integer or boolean field against a float field of the same values now fails as a data type mismatch. It used to pass.
+  - Variables that are not on the grid, such as time bounds, are no longer broadcast onto it. This lowers memory use.
+
+[#98](https://github.com/anto6715/X-Diff/pull/98) - `xdiff dirs` now fails on a file found only in the comparison directory, so more runs fail than before. Such a file used to be ignored, and two directories that differed only by it passed.
+  - It fails as `Only in the comparison directory`, labelled `ONLY IN COMPARISON`, when the pairing described under #101 leaves it without a counterpart.
+  - A file found only in the reference directory, which already failed, now reads `Only in the reference directory` and is labelled `ONLY IN REFERENCE` instead of `NO MATCH`.
+  - An empty reference directory now reports each comparison file as `ONLY IN COMPARISON` with status `FAILED`, instead of `NO COMPARISONS`. The exit code is 1 either way.
+  - If the extra files are expected, narrow the run with `--filter`.
+
+[#99](https://github.com/anto6715/X-Diff/pull/99) - The relative error in the report is now relative to the reference: the largest `|reference - comparison| / |reference|` among the points that differ. It used to divide by the comparison file, so the reported numbers change.
+  - A difference where the reference is `0` shows `inf`. Such points used to be left out.
+  - Dates have no relative error: they show `nan` when they differ and `0` when identical. They used to get a number with no meaning.
+  - Two identical fields holding only zeros and missing values (such as land) now pass. They used to get `nan` and fail.
+  - Durations (timedelta64 variables) that differ now show their minimum and maximum difference (in nanoseconds, as for dates) and the ratio to the reference duration. They used to fail with a numpy error message in place of numbers.
+  - Python code calling `xdiff.compare.compute_relative_error` must pass the reference field as its second argument.
+
+  Pass/fail is otherwise unchanged. Computing the relative error no longer copies whole fields, so comparing large files takes less memory.
+
+[#101](https://github.com/anto6715/X-Diff/pull/101) - `xdiff dirs` now pairs each file with at most one file in the other directory, so a recursive `--filter` such as `"**/*.nc"` no longer compares a file with every file of the same name. A reference `sub/x.nc` that the comparison directory lacks used to be paired with the comparison `x.nc`, which already had its own pair, and the run could pass (#47).
+  - Files pair in three steps: by relative path, then by file name, then by `--common-pattern`. Each step looks only at the files that no earlier step paired or reported, and pairs files sharing a name or match when there is exactly one on each side.
+  - When there are more on either side, none of those files is paired: each fails as `AMBIGUOUS`, naming the files on the other side. Narrow the run with `--filter` or make `--common-pattern` more specific (for example `"\d{8}_grid_[TU]"` instead of `"\d{8}"` when each date has a `grid_T` and a `grid_U` file).
+  - `--common-pattern` no longer adds pairs for files that already pair by relative path or file name: with `"\d{8}"`, a `grid_T` file is no longer also compared with the `grid_U` file of the same date.
+  - With the default `--filter "*.nc"`, which does not look into subdirectories, and no `--common-pattern`, pairing is unchanged.
+
+[#106](https://github.com/anto6715/X-Diff/pull/106) - The report now prints file paths, variable names and failure messages exactly as written. Rich used to read parts of them as formatting codes:
+  - A `[/...]` in a path or message, such as a directory `run[` with a subdirectory `b]`, stopped the report with a traceback at the first table showing it: that table, the ones after it, the list of failed comparisons and the summary were not printed. In a terminal, the progress line stopped the run at the first such file.
+  - Bracketed text such as `[s]` or `[degC]` was dropped: a data type mismatch between `timedelta64[s]` and `timedelta64[ns]` printed as `timedelta64` twice, and a variable `temp[degC]` as `temp`.
+  - A code such as `:x:` in a name was turned into an emoji.
+
+### Miscellaneous
+
+[#74](https://github.com/anto6715/X-Diff/pull/74) - The Release workflow no longer starts a separate test run on the release commit: those results did not count as the release pull request's checks. Instead, a maintainer clicks **Approve and run workflows** on the release pull request, which runs the full test matrix and provides its checks.
+
+[#90](https://github.com/anto6715/X-Diff/pull/90) - Two tests of the live map's zoom failed with HoloViews 1.19, the oldest release the `plot` extra allows, because their pan/zoom helper expected a HoloViews callback to be a coroutine, as it is from 1.20. Only the tests were affected. The `dev` group now requires ruff 0.14.9, the first release whose rules pass on the code.
+
+[#93](https://github.com/anto6715/X-Diff/pull/93) - `.gitignore` now also ignores the per-process coverage data files (`.coverage.*`) that a `pytest --cov` run leaves in the repository root.
+
+[#108](https://github.com/anto6715/X-Diff/pull/108) - The new relative error (#99) marked date variables in the standard or proleptic Gregorian calendar as failed on numpy 1.x, even in identical files, and duration variables too from numpy 1.25. This is fixed before reaching a release, and the comparison no longer uses a form that numpy 2.5 deprecates. A report test also failed with the oldest supported xarray, which reads durations back in nanoseconds whatever unit was written; only the test was affected.
+
 ## __[xdiff-0.4.2](https://github.com/anto6715/X-Diff/tree/0.4.2) - 2026-11-12__
 
 ### 🔧 Bugfixes
