@@ -540,3 +540,39 @@ def test_files_report_shows_bracketed_paths_names_and_reasons(tmp_path):
     assert result.exit_code == 1
     assert str(run / "ref.nc") in result.output
     assert "when (Data type mismatch: 'datetime64[ns]' - 'float64'), temp[degC]" in result.output
+
+
+@pytest.mark.parametrize(
+    ("pattern", "reason"),
+    [("(", "invalid regular expression '('"), (r"\d*", r"'\d*' can match an empty string")],
+)
+def test_dirs_rejects_an_unusable_common_pattern_before_reading_any_file(tmp_path, monkeypatch, pattern, reason):
+    # same.nc pairs by path, so the pattern was never compiled and the run used to pass.
+    for side in ("ref", "cmp"):
+        (tmp_path / side).mkdir()
+        (tmp_path / side / "same.nc").write_bytes(b"")
+    monkeypatch.setattr(cli_module.core, "execute", lambda **kwargs: pytest.fail("the comparison ran"))
+
+    result = CliRunner().invoke(
+        cli, ["dirs", str(tmp_path / "ref"), str(tmp_path / "cmp"), "--common-pattern", pattern, "--no-progress"]
+    )
+
+    assert result.exit_code == 2  # a usage error, not a traceback
+    assert "Invalid value for '--common-pattern'" in result.output
+    assert reason in result.output
+
+
+def test_dirs_fails_cleanly_on_a_common_pattern_that_finds_an_empty_string_in_a_name(tmp_path):
+    # \b matches nothing in an empty string, so only the file names reveal its empty matches.
+    (tmp_path / "ref").mkdir()
+    (tmp_path / "cmp").mkdir()
+    (tmp_path / "ref" / "a_20200101.nc").write_bytes(b"")
+    (tmp_path / "cmp" / "b_20200101.nc").write_bytes(b"")
+
+    result = CliRunner().invoke(
+        cli, ["dirs", str(tmp_path / "ref"), str(tmp_path / "cmp"), "--common-pattern", r"\b", "--no-progress"]
+    )
+
+    assert isinstance(result.exception, SystemExit), result.exception  # exit 1, not a traceback
+    assert result.exit_code == 1
+    assert r"Error: '\b' can match an empty string" in result.output

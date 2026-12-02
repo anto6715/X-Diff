@@ -199,6 +199,11 @@ no counterpart at the same relative path or with the same name, and it must sing
 date has a `grid_T` and a `grid_U` file, `\d{8}` matches two files on each side and all four fail as `AMBIGUOUS`;
 use `"\d{8}_grid_[TU]"` instead.
 
+The pattern is checked before any file is read: one that is not a valid regular expression, or that matches the empty
+string (such as `\d*`; use `\d+`), stops the run with a usage error (exit code `2`), even when every file would pair by
+path or name. A pattern that finds an empty string only inside a name, such as `\b`, stops the run with an error
+(exit code `1`) when a file reaches the pattern step.
+
 ### Dask file-level execution
 
 `xdiff` defaults to serial execution. Dask-backed file-level execution is opt-in and requires the optional `dask` extra (`uv tool install "xdiffly[dask]"`, or `uv sync --extra dask` from a source checkout). See [docs/dask.md](docs/dask.md) for local-cluster and external-scheduler examples.

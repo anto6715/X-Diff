@@ -12,6 +12,7 @@ from xdiff.conf import settings
 from xdiff.model import CompareMode
 from xdiff.model.request import validate_dask_options
 from xdiff.printlib import formatter, progress
+from xdiff.utils.regex import validate_common_pattern
 
 
 def _validate_netcdf_file(ctx, param, value: Path | None) -> Path | None:
@@ -54,6 +55,15 @@ def _validate_runtime_options(
         )
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
+
+
+def _validate_common_pattern(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    """Reject an unusable --common-pattern before any file is read, even one no pair would reach."""
+    try:
+        validate_common_pattern(value)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return value
 
 
 #
@@ -163,6 +173,7 @@ def cli(ctx: click.Context) -> None:
 @click.option(
     "--common-pattern",
     default=settings.DEFAULT_COMMON_PATTERN,
+    callback=_validate_common_pattern,
     help=(
         "Common file pattern in two files to compare. "
         "Example: mfsX_date.nc and expX_date.nc -> date.nc is the common part."

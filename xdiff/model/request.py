@@ -7,6 +7,7 @@ from enum import Enum
 from pathlib import Path
 
 from xdiff.model.bbox import BoundingBox
+from xdiff.utils.regex import validate_common_pattern
 
 
 class CompareMode(str, Enum):
@@ -65,6 +66,7 @@ class CompareRequest:
             dask_scheduler_file=self.dask_scheduler_file,
             dask_workers=self.dask_workers,
         )
+        validate_common_pattern(self.common_pattern)
 
     @property
     def uses_dask(self) -> bool:
