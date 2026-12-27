@@ -326,6 +326,7 @@ def test_compare_variables_allows_coordinate_value_mismatches():
     assert result.relative_error == pytest.approx(1 / 3)
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_compare_variables_treats_matching_all_nan_fields_as_identical():
     reference = make_data_array([np.nan, np.nan])
     comparison = make_data_array([np.nan, np.nan])
@@ -339,6 +340,7 @@ def test_compare_variables_treats_matching_all_nan_fields_as_identical():
     assert "only NaN" in result.note
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_compare_variables_fails_when_all_nan_but_masks_differ():
     reference = make_data_array([1.0, np.nan])
     comparison = make_data_array([np.nan, 2.0])

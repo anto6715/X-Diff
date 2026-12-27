@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from collections.abc import Hashable, Iterable
 from functools import lru_cache
 from importlib import import_module
@@ -19,8 +18,6 @@ from xdiff.model.artifact import ArtifactKind
 from xdiff.model.comparison import Comparison
 from xdiff.model.match import ArtifactMatch
 from xdiff.model.request import CompareRequest
-
-warnings.filterwarnings("ignore", message="All-NaN slice encountered")
 
 logger = logging.getLogger("xdiff")
 
