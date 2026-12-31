@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import warnings
 from collections.abc import Hashable, Iterable
 from functools import lru_cache
@@ -114,7 +115,7 @@ def compare_all_variables(
     3. every variable, then every dimension without a coordinate variable, found in only
        one of the datasets, as a failure that names the side it is in.
 
-    With ``last_time_step``, the 1-D time axes (datetime64 or cftime) and the size of a
+    With ``last_time_step``, matching 1-D time axes and the size of a
     time dimension without a coordinate variable are left out: each file is reduced to
     its last step, whatever its length.
     """
@@ -137,7 +138,9 @@ def compare_all_variables(
             one_sided.append(CompareResult(variable=name, description=DIMENSION_ONLY_IN_REFERENCE))
         elif name in comparison.variables:
             continue  # the comparison has a coordinate variable for it, reported below as one-sided
-        elif last_time_step and find_time_dims_name([name]) is not None:
+        elif last_time_step and all(
+            find_time_dims_name([name], ds.coords.values()) is not None for ds in (reference, comparison)
+        ):
             # --last-time-step compares one step of each file, whatever their lengths.
             logger.debug("Skipping the size of %s: only the last time step is compared", name)
         else:
@@ -256,8 +259,8 @@ def _without_time_axes(
 ) -> list[tuple[str, str]]:
     """Drop the pairs that ``compare_variables`` would reject under ``--last-time-step``.
 
-    Only a pair that is a time axis of the same kind on *both* sides (datetime64, or cftime
-    dates in one calendar) is dropped: that is exactly the case that raises
+    Only a pair that is a time axis of the same kind on *both* sides is dropped:
+    that is exactly the case that raises
     ``LastTimestepTimeCheckException``. A time axis that differs between the files (other
     calendar, undecoded units, missing) stays in the selection so the mismatch is still
     reported.
@@ -474,8 +477,10 @@ def _compare_names(
         )
 
     if reference_kind == comparison_kind == "dimension":
-        names = (reference_name, comparison_name)
-        if last_time_step and any(find_time_dims_name([name]) is not None for name in names):
+        if last_time_step and (
+            find_time_dims_name([reference_name], reference.coords.values()) is not None
+            or find_time_dims_name([comparison_name], comparison.coords.values()) is not None
+        ):
             # Same as asking for a time coordinate (see compare_variables): only one step is compared.
             raise LastTimestepTimeCheckException("Can't compare time if last time step is enabled")
         return compare_dimension_sizes(label, reference.sizes[reference_name], comparison.sizes[comparison_name])
@@ -580,7 +585,7 @@ def compare_variables(
 
 
 def select_last_time_step(field: xr.DataArray) -> xr.DataArray:
-    time_dimension = find_time_dims_name(field.dims)
+    time_dimension = find_time_dims_name(field.dims, field.coords.values())
     if time_dimension is None:
         return field
 
@@ -589,13 +594,28 @@ def select_last_time_step(field: xr.DataArray) -> xr.DataArray:
     return field
 
 
-def find_time_dims_name(dims: Iterable) -> Any | None:
-    time_dimensions = [dimension for dimension in dims if "time" in dimension]
-    if len(time_dimensions) == 0:
-        return None
+def _has_time_attrs(coord: xr.DataArray) -> bool:
+    return (
+        str(coord.attrs.get("axis", "")).upper() == "T" or str(coord.attrs.get("standard_name", "")).lower() == "time"
+    )
+
+
+def find_time_dims_name(dims: Iterable[Hashable], coords: Iterable[xr.DataArray] = ()) -> Hashable | None:
+    """Prefer 1-D time coordinates, including auxiliary coordinates, over dimension names."""
+    dims = tuple(dims)
+    # Several coordinates (e.g. time and time_centered) can describe the same dimension.
+    axes = {c.dims[0] for c in coords if c.ndim == 1 and (_has_time_attrs(c) or c.dtype.kind == "M")}
+    time_dimensions = [dim for dim in dims if dim in axes]
+    if not time_dimensions:
+        # Match a token like time_counter, lead_time or time2, not lifetime.
+        time_dimensions = [
+            dim
+            for dim in dims
+            if isinstance(dim, str) and (dim.lower() == "t" or re.search(r"(^|_)time\d*(_|$)", dim, re.I))
+        ]
     if len(time_dimensions) > 1:
-        raise ValueError(f"Found more than 1 time dimension: {', '.join(time_dimensions)}")
-    return time_dimensions.pop()
+        raise ValueError(f"Found more than 1 time dimension: {', '.join(map(str, time_dimensions))}")
+    return time_dimensions[0] if time_dimensions else None
 
 
 # Points per block in compute_relative_error. Its float64 temporaries stay at about 2 MB
@@ -678,27 +698,27 @@ def is_time_dtype(dtype) -> bool:
 def is_time_coordinate_variable(ref_da: xr.DataArray, cmp_da: xr.DataArray) -> bool:
     """True when both sides are a 1-D time axis (the time coordinate) of the same kind.
 
-    The same kind is datetime64 on both sides, or cftime dates (what a non-standard
-    calendar decodes to) in the same calendar. Detection is by dimension shape and
-    values rather than by name, so it also holds for a mapped pair whose time axes are
-    named differently (e.g. a ``time=time2`` mapping), where a name-based check would
-    miss it.
+    The same kind is a matching datetime or timedelta kind, cftime dates in the same
+    calendar, or CF-labelled numeric coordinates of the same dtype. The two axes
+    need not have the same name (e.g. a ``time=time2`` mapping).
     """
     reference_kind = _time_axis_kind(ref_da)
     return reference_kind is not None and reference_kind == _time_axis_kind(cmp_da)
 
 
 def _time_axis_kind(da: xr.DataArray) -> str | None:
-    """The kind of a 1-D time axis: its datetime64/timedelta64 dtype kind, or ``cftime <calendar>``."""
+    """Return a comparable kind for a 1-D time axis, not for data stored along it."""
     if da.ndim != 1:
         # Only a 1-D variable can be an axis. Returning early also keeps a variable with
         # several time-like dimensions from raising here, outside the per-variable handling.
         return None
-    time_dimension = find_time_dims_name(da.dims)
+    time_dimension = find_time_dims_name(da.dims, da.coords.values())
     if time_dimension is None or da.dims != (time_dimension,):
         return None
     if is_time_dtype(da.dtype):
         return da.dtype.kind
+    if da.name in da.coords and _has_time_attrs(da) and da.dtype.kind in "iuf":
+        return f"numeric {da.dtype}"
     value_kind = _value_kind(da)
     return value_kind if value_kind is not None and value_kind.startswith("cftime") else None
 

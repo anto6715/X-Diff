@@ -307,7 +307,7 @@ def reduce_to_plottable(
     else its first, and any other extra dim (e.g. depth) to index 0. Returns the reduced
     array and a ``{dim: selected_index}`` map of what was collapsed.
     """
-    time_name = find_time_dims_name(field.dims)
+    time_name = find_time_dims_name(field.dims, field.coords.values())
     selection: dict[str, int] = {}
     for dim in field.dims:
         if dim in horizontal_dims:
@@ -645,7 +645,7 @@ def _enlarge_chunk_cache():
 
 def _extra_dim_controls(dataset, field, horizontal_dims, *, last_time_step) -> tuple[DimControl, ...]:
     """The non-horizontal dims of ``field`` (time/depth/…) as selectable controls."""
-    time_name = find_time_dims_name(field.dims)
+    time_name = find_time_dims_name(field.dims, field.coords.values())
     controls: list[DimControl] = []
     for dim in field.dims:
         if dim in horizontal_dims:

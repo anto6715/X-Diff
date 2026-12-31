@@ -65,6 +65,15 @@ def test_find_time_dims_name_returns_single_time_dimension():
     assert find_time_dims_name(("time_counter", "depth")) == "time_counter"
 
 
+@pytest.mark.parametrize("name", ["t", "T", "time2"])
+def test_find_time_dims_name_recognizes_short_names(name):
+    assert find_time_dims_name(("lifetime", name)) == name
+
+
+def test_find_time_dims_name_ignores_non_strings_and_unrelated_names():
+    assert find_time_dims_name((42, "lifetime", "runtime_bias")) is None
+
+
 def test_find_time_dims_name_raises_for_multiple_time_dimensions():
     with pytest.raises(ValueError, match="Found more than 1 time dimension"):
         find_time_dims_name(("time", "time_counter"))
@@ -86,6 +95,20 @@ def test_select_last_time_step_uses_named_time_dimension_when_not_first():
 
     assert result.shape == (2, 1)
     assert result.values.tolist() == [[3.0], [6.0]]
+
+
+@pytest.mark.parametrize(
+    "coordinate",
+    [
+        ("time_counter", [1, 2], {"axis": "T"}),
+        ("time_counter", [1, 2], {"standard_name": "time"}),
+        ("time_counter", np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]")),
+    ],
+)
+def test_select_last_time_step_prefers_coordinates_over_ambiguous_names(coordinate):
+    field = xr.DataArray([[1, 2], [3, 4]], dims=("time", "time_counter"), coords={"time_counter": coordinate})
+
+    xr.testing.assert_identical(select_last_time_step(field), field.isel(time_counter=slice(-1, None)))
 
 
 def test_compute_relative_error_returns_zero_for_identical_arrays():
@@ -1090,6 +1113,27 @@ def test_compare_files_last_time_step_skips_auxiliary_time_coordinates_by_defaul
     assert all(result.passed for result in results)
 
 
+@pytest.mark.parametrize("axis", ["record", "observation_date"])
+def test_compare_files_last_time_step_uses_cf_coordinates(tmp_path, axis):
+    def run(steps):
+        return xr.Dataset(
+            {"temp": ("record", [3.0, 1.0, 2.0][-steps:])},
+            coords={axis: ("record", np.arange(steps), {"axis": "T"})},
+        )
+
+    reference = write_dataset(tmp_path, "reference.nc", run(2))
+    comparison = write_dataset(tmp_path, "comparison.nc", run(3))
+
+    for selection in (None, ["temp"]):
+        results = compare_files(reference, comparison, selection, last_time_step=True)
+        assert [r.variable for r in results] == ["temp"]
+        assert results[0].passed
+
+    for name in {axis, "record"}:
+        result = compare_files(reference, comparison, [name], last_time_step=True)[0]
+        assert "Can't compare time" in result.description
+
+
 def test_compare_files_default_selection_with_a_bounding_box(tmp_path):
     longitudes, latitudes = np.meshgrid(np.arange(-10.0, 11.0), np.arange(-10.0, 11.0))
 
@@ -1195,7 +1239,10 @@ def test_compare_files_last_time_step_keeps_errors_per_variable(tmp_path):
             "forecast": (("time", "lead_time", "x"), np.ones((2, 3, 2))),
             "sst": (("time", "x"), np.ones((2, 2))),
         },
-        coords={"time": np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]")},
+        coords={
+            "time": np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]"),
+            "lead_time": np.array(["2020-01-03", "2020-01-04", "2020-01-05"], dtype="datetime64[ns]"),
+        },
     )
     reference_path = write_dataset(tmp_path, "reference.nc", dataset)
     comparison_path = write_dataset(tmp_path, "comparison.nc", dataset)

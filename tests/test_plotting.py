@@ -178,6 +178,22 @@ def test_build_plot_spec_last_time_step_reduction(tmp_path):
     np.testing.assert_allclose(variable.difference, 5.0)  # 9 - 4 at the last step
 
 
+def test_plot_last_time_step_uses_cf_coordinate_for_slice_and_control(tmp_path):
+    dataset = _rectilinear_dataset(np.arange(8.0).reshape(2, 2, 2), extra_dims=("record",))
+    dataset = dataset.assign_coords(record=("record", [1, 2], {"standard_name": "time"}))
+    ref = _write(tmp_path / "ref.nc", dataset)
+    cmp = _write(tmp_path / "cmp.nc", dataset)
+
+    spec = build_plot_spec(ref, cmp, None, last_time_step=True, bbox=None)
+    np.testing.assert_array_equal(spec.variables[0].reference, dataset.sst.values[-1])
+
+    source = open_plot_source(ref, cmp, None, last_time_step=True, bbox=None)
+    try:
+        assert source.variables[0].extra_dims[0].default == 1
+    finally:
+        source.close()
+
+
 def test_build_plot_spec_first_time_step_by_default(tmp_path):
     field_ref = np.stack([np.full((3, 3), 1.0), np.full((3, 3), 9.0)])
     field_cmp = np.stack([np.full((3, 3), 0.0), np.full((3, 3), 4.0)])
